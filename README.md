@@ -60,3 +60,24 @@ Durante a Era dos Descobrimentos, Portugal desenvolveu e aperfeiçoou vários ti
 ### Em que situações é preferível cada abordagem?
 * **Preferível via Web:** Na edição rápida de documentação simples (como ficheiros README.md em Markdown), pequenas correções pontuais de texto, gestão de requisitos (Issues e Scrum Backlog) e revisão ou aprovação de Pull Requests.
 * **Preferível via IDE:** Na escrita e desenvolvimento de código, criação de novas funcionalidades, testes unitários, depuração de erros (debugging) e resolução de conflitos complexos de integração (merge conflicts).
+
+
+## Executar o jogo num contentor Docker (Ficha 6)
+
+### A partir do código (imagem local)
+```
+mvn clean package                         # gera target/battleship-game.jar (jar executável)
+docker build -t battleship-game:latest .  # cria a imagem a partir do Dockerfile
+docker run -it --rm battleship-game:latest
+```
+Sem o Maven instalado, o primeiro passo pode ser feito num contentor:
+`docker run --rm -v "${PWD}:/app" -w /app maven:3.9-eclipse-temurin-17 mvn clean package`
+
+### A partir do Docker Hub
+O workflow `.github/workflows/docker-publish.yml` publica a imagem no Docker Hub a cada push para o `main`.
+```
+docker pull <utilizador-docker-hub>/battleship-game:latest
+docker run -it --rm <utilizador-docker-hub>/battleship-game:latest
+```
+
+O jogo é de consola, por isso o contentor corre com `-it`. Comandos: `nova` (nova frota), `estado`, `desisto` (sair).

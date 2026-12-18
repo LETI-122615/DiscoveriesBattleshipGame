@@ -1,0 +1,62 @@
+# Ficha 6, alínea D.3: constrói o jar e a imagem Docker do jogo e publica-a no Docker Hub.
+#
+# - Pull Request para o main: só compila e constrói a imagem (verifica que o Dockerfile funciona).
+# - Push para o main (ou execução manual): constrói e publica <DOCKERHUB_USERNAME>/battleship-game:latest.
+#
+# Precisa dos secrets do repositório DOCKERHUB_USERNAME e DOCKERHUB_TOKEN
+# (Settings -> Secrets and variables -> Actions). Enquanto não existirem, o workflow
+# constrói a imagem mas salta a publicação, em vez de falhar.
+name: Docker - publicar imagem no Docker Hub
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+env:
+  IMAGE_NAME: battleship-game
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      HAS_DOCKERHUB_SECRETS: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Instalar o Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Gerar o jar executável (mvn clean package)
+        run: mvn -B clean package
+
+      - name: Preparar o Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no Docker Hub
+        if: github.event_name != 'pull_request' && env.HAS_DOCKERHUB_SECRETS == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Construir (e publicar) a imagem
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' && env.HAS_DOCKERHUB_SECRETS == 'true' }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME || 'local' }}/${{ env.IMAGE_NAME }}:latest
+            ${{ secrets.DOCKERHUB_USERNAME || 'local' }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+      - name: Aviso se faltarem os secrets
+        if: env.HAS_DOCKERHUB_SECRETS != 'true'
+        run: echo "::warning::Imagem construída mas NÃO publicada - faltam os secrets DOCKERHUB_USERNAME e DOCKERHUB_TOKEN."
