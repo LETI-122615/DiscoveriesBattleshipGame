@@ -1,0 +1,7 @@
+# Só o jar em target/ é necessário para construir a imagem
+.git
+.idea
+.mvn
+docs
+src
+*.md
