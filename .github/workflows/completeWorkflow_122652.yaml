@@ -16,8 +16,7 @@ name: Pipeline completa CI/CD (122652)
 
 on:
   push:
-    # Pipeline_122652 só enquanto a pipeline está a ser testada (antes do merge, tirar e deixar só o main)
-    branches: [ "main", "Pipeline_122652" ]
+    branches: [ "main" ]
   workflow_dispatch:
 
 # Evita duas execuções em paralelo a escrever no docs/ ao mesmo tempo
