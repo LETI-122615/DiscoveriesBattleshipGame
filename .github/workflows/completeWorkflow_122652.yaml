@@ -99,11 +99,15 @@ jobs:
       - name: 5. Análise e Quality Gate
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          # O plano gratuito do SonarQube Cloud só analisa o ramo principal. Quando a pipeline corre
+          # noutro ramo (testes da pipeline), a análise é registada como "main".
+          BRANCH_OPTION: ${{ github.ref_name != 'main' && '-Dsonar.branch.name=main' || '' }}
         # sonar.qualitygate.wait=true faz a pipeline esperar pelo resultado e falhar se o gate falhar
         run: >
           mvn -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar
           -Dsonar.qualitygate.wait=true
           -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+          $BRANCH_OPTION
 
   # ---------------------------------------------------------------- 6 e 7
   docker:
