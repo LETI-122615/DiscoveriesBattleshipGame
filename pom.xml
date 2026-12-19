@@ -16,7 +16,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
     <!-- SonarQube Cloud (análise feita pelo GitHub Actions; a Automatic Analysis está desligada) -->
-    <sonar.organization>leti122615</sonar.organization>
+    <sonar.organization>leti-122615</sonar.organization>
     <sonar.projectKey>LETI-122615_DiscoveriesBattleshipGame</sonar.projectKey>
     <sonar.host.url>https://sonarcloud.io</sonar.host.url>
   </properties>

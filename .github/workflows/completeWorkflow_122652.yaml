@@ -86,6 +86,16 @@ jobs:
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
 
+      - name: Verificar se o secret SONAR_TOKEN existe
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error::O secret SONAR_TOKEN não está definido no repositório."
+            exit 1
+          fi
+          echo "SONAR_TOKEN definido (${#SONAR_TOKEN} caracteres)."
+
       - name: 5. Análise e Quality Gate
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
