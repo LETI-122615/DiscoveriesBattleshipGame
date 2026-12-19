@@ -15,6 +15,10 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
+    <!-- SonarQube Cloud (análise feita pelo GitHub Actions; a Automatic Analysis está desligada) -->
+    <sonar.organization>leti-122615</sonar.organization>
+    <sonar.projectKey>LETI-122615_DiscoveriesBattleshipGame</sonar.projectKey>
+    <sonar.host.url>https://sonarcloud.io</sonar.host.url>
   </properties>
 
   <dependencyManagement>
@@ -52,6 +56,27 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.5.2</version>
+      </plugin>
+      <!-- Cobertura de testes (relatório target/site/jacoco/jacoco.xml, lido pelo SonarQube Cloud) -->
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>0.8.12</version>
+        <executions>
+          <execution>
+            <id>prepare-agent</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>report</id>
+            <phase>test</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+          </execution>
+        </executions>
       </plugin>
       <!-- Cria um jar executável com todas as dependências (log4j) lá dentro ("fat jar") -->
       <plugin>
