@@ -15,6 +15,10 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
+    <!-- Alínea F.2: configuração SonarQube Cloud (análise via GitHub Actions) -->
+    <sonar.organization>leti-122615</sonar.organization>
+    <sonar.projectKey>LETI-122615_DiscoveriesBattleshipGame</sonar.projectKey>
+    <sonar.host.url>https://sonarcloud.io</sonar.host.url>
   </properties>
 
   <dependencyManagement>
@@ -53,6 +57,27 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.5.2</version>
       </plugin>
+      <!-- Alínea F.2: cobertura de testes (JaCoCo) para o SonarQube Cloud -->
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>0.8.12</version>
+        <executions>
+          <execution>
+            <id>prepare-agent</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>report</id>
+            <phase>test</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
       <!-- Cria um jar executável com todas as dependências (log4j) lá dentro ("fat jar") -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -89,6 +114,27 @@
             </configuration>
           </execution>
         </executions>
+      </plugin>
+      <!-- Alínea E.2: gera o site descritivo do Maven em docs/site/ -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-site-plugin</artifactId>
+        <version>3.21.0</version>
+        <configuration>
+          <outputDirectory>${project.basedir}/docs/site</outputDirectory>
+        </configuration>
+      </plugin>
+      <!-- Alínea E.2: gera a documentação Javadoc em docs/apidocs/ -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <version>3.11.2</version>
+        <configuration>
+          <outputDirectory>${project.basedir}/docs</outputDirectory>
+          <encoding>UTF-8</encoding>
+          <docencoding>UTF-8</docencoding>
+          <charset>UTF-8</charset>
+        </configuration>
       </plugin>
     </plugins>
   </build>

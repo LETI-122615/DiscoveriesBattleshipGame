@@ -1,0 +1,101 @@
+# Ficha 6, Alínea F.2 — Pipeline completa de CI/CD
+# Executa sequencialmente em cada push para o ramo main (e também manualmente via workflow_dispatch):
+#   1. Checkout do código
+#   2. Verificar dependências
+#   3. Compilar o projeto (mvn clean compile)
+#   4. Executar os testes unitários (mvn test)
+#   5. Validar a qualidade do código no SonarQube Cloud (Quality Gate)
+#   6. Construir a imagem Docker
+#   7. Publicar a imagem no Docker Hub
+#   8. Atualizar a documentação no GitHub Pages (pasta /docs no ramo main)
+name: Complete CI/CD Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  IMAGE_NAME: battleship-game
+
+jobs:
+  ci-cd-pipeline:
+    name: Build, Test, Quality Gate, Docker & GitHub Pages
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Fazer checkout do código (fetch-depth: 0 é obrigatório para o SonarQube Cloud)
+      - name: 1. Checkout do código
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Configurar Java 17 (versão do pom.xml) com cache Maven
+      - name: Configurar Java 17 e cache Maven
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      # 2. Verificar dependências do projeto Maven
+      - name: 2. Verificar dependências
+        run: mvn -B dependency:resolve dependency:tree
+
+      # 3. Compilar o projeto
+      - name: 3. Compilar o projeto (mvn clean compile)
+        run: mvn -B clean compile
+
+      # 4. Executar os testes unitários (gera também o relatório JaCoCo para o SonarQube)
+      - name: 4. Executar testes unitários (mvn test)
+        run: mvn -B test
+
+      # 5. Validar a qualidade do código no SonarQube Cloud (Quality Gate)
+      - name: 5. Validar qualidade no SonarQube Cloud (Quality Gate)
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >
+          mvn -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+          -DskipTests
+          -Dsonar.qualitygate.wait=true
+
+      # 6 & 7. Empacotar JAR, construir a imagem Docker e publicar no Docker Hub
+      - name: 6a. Empacotar JAR executável (mvn package)
+        run: mvn -B package -DskipTests
+
+      - name: 6b. Preparar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 7a. Login no Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 6c & 7b. Construir e publicar imagem no Docker Hub
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+      # 8. Atualizar a documentação no GitHub Pages (ramo main, pasta /docs)
+      - name: 8a. Gerar site Maven (docs/site) e Javadoc (docs/apidocs)
+        run: mvn -B site javadoc:javadoc
+
+      - name: 8b. Publicar documentação atualizada em /docs (GitHub Pages)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/
+          if git diff --cached --quiet; then
+            echo "Sem alterações na documentação."
+          else
+            git commit -m "docs: atualiza Maven site e Javadoc [skip ci]"
+            git push
+          fi
