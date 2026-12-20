@@ -1,0 +1,188 @@
+# Ficha 6, alínea F.2: pipeline completa de CI/CD (Rodrigo Chaves, 122615)
+#
+# Executa sequencialmente, em cada push para o ramo main (ou manualmente):
+#   1. Checkout do código
+#   2. Verificar dependências
+#   3. Compilar o projeto (mvn clean compile)
+#   4. Executar os testes unitários (mvn test)
+#   5. Validar a qualidade do código no SonarQube Cloud (Quality Gate)
+#   6. Construir a imagem Docker
+#   7. Publicar a imagem no Docker Hub
+#   8. Atualizar a documentação no GitHub Pages (pasta docs/ do ramo main)
+#
+# Secrets do repositório: SONAR_TOKEN, DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
+name: Pipeline completa CI/CD (122615)
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+concurrency:
+  group: complete-workflow-122615-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  JAVA_VERSION: "17"
+  IMAGE_NAME: battleship-game
+
+jobs:
+  # ------------------------------------------------------------ etapas 1 a 4
+  build:
+    name: 1-4 Checkout, dependências, compilação e testes
+    runs-on: ubuntu-latest
+    steps:
+      - name: 1. Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar o Java 17 (com cache Maven)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: 2. Verificar dependências
+        run: |
+          mvn -B dependency:resolve
+          mvn -B dependency:tree
+
+      - name: 3. Compilar o projeto (mvn clean compile)
+        run: mvn -B clean compile
+
+      - name: 4. Executar os testes unitários (mvn test)
+        run: mvn -B test
+
+      - name: Guardar os relatórios dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-testes-122615
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+
+  # ------------------------------------------------------------ etapa 5
+  quality:
+    name: 5 SonarQube Cloud (Quality Gate)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código (histórico completo para o SonarQube)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configurar o Java 17 (com cache Maven)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Cache do SonarQube
+        uses: actions/cache@v4
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+
+      - name: 5. Validar a qualidade no SonarQube Cloud (Quality Gate)
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >
+          mvn -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar
+          -Dsonar.qualitygate.wait=true
+          -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+
+  # ------------------------------------------------------------ etapas 6 e 7
+  docker:
+    name: 6-7 Construir e publicar a imagem Docker
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar o Java 17 (com cache Maven)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Gerar o jar executável (mvn package)
+        run: mvn -B clean package -DskipTests
+
+      - name: Preparar o Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 6. Construir a imagem Docker
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:latest
+
+      - name: 7. Publicar a imagem no Docker Hub
+        run: |
+          USER="${{ secrets.DOCKERHUB_USERNAME }}"
+          docker tag ${{ env.IMAGE_NAME }}:latest $USER/${{ env.IMAGE_NAME }}:latest
+          docker tag ${{ env.IMAGE_NAME }}:latest $USER/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          docker push $USER/${{ env.IMAGE_NAME }}:latest
+          docker push $USER/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+  # ------------------------------------------------------------ etapa 8
+  pages:
+    name: 8 Atualizar a documentação no GitHub Pages
+    needs: docker
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar o Java 17 (com cache Maven)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Gerar o site Maven e o Javadoc
+        run: |
+          mvn -B site
+          mvn -B org.apache.maven.plugins:maven-javadoc-plugin:3.11.2:javadoc
+
+      - name: Copiar para docs/ (site Maven e Javadoc em docs/apidocs)
+        run: |
+          mkdir -p docs/apidocs
+          # o docs/index.html (página feita a partir do README, alínea E.3) não é substituído
+          rsync -a --exclude index.html target/site/ docs/
+          if [ ! -f docs/index.html ]; then cp target/site/index.html docs/index.html; fi
+          if [ -d target/reports/apidocs ]; then rsync -a --delete target/reports/apidocs/ docs/apidocs/; fi
+          if [ -d target/site/apidocs ]; then rsync -a target/site/apidocs/ docs/apidocs/; fi
+
+      - name: 8. Publicar a pasta docs/ no main (GitHub Pages)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs
+          if git diff --cached --quiet; then
+            echo "A documentação não mudou: nada a publicar."
+            exit 0
+          fi
+          git commit -m "docs: atualizar GitHub Pages (pipeline 122615) [skip ci]"
+          # as outras pipelines do grupo também escrevem em docs/: tenta de novo se o push for rejeitado
+          for i in 1 2 3; do
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejeitado, nova tentativa ($i)..."
+            sleep 10
+          done
+          exit 1
