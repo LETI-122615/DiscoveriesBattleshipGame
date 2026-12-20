@@ -14,6 +14,7 @@
 #   - o site Maven e o Javadoc são gerados diretamente em docs/ pelo pom.xml
 #     (a 1.ª versão procurava-os em target/site e falhava no passo 8)
 #   - actions/checkout, setup-java e upload-artifact atualizadas para a v5
+#   - permissões mínimas (contents: read) para resolver os alertas do CodeQL
 #
 # Secrets do repositório: SONAR_TOKEN, DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
 name: Pipeline completa CI/CD (122615)
@@ -26,6 +27,11 @@ on:
 concurrency:
   group: complete-workflow-122615-${{ github.ref }}
   cancel-in-progress: false
+
+# Permissões mínimas por omissão (alertas CodeQL #6, #7 e #8: "Workflow does not contain permissions").
+# Só o job "pages" recebe contents: write, porque precisa de fazer commit da pasta docs/.
+permissions:
+  contents: read
 
 env:
   JAVA_VERSION: "17"
