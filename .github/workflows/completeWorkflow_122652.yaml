@@ -164,17 +164,21 @@ jobs:
           cache: maven
 
       - name: Gerar o site Maven e o Javadoc
+        # O pom.xml (alínea E.2) envia o site para docs/site e o Javadoc para docs/apidocs
         run: |
           mvn -B site
-          mvn -B org.apache.maven.plugins:maven-javadoc-plugin:3.11.2:javadoc
+          mvn -B javadoc:javadoc
 
-      - name: 8. Copiar para docs/ (site na raiz, Javadoc em docs/apidocs)
+      - name: 8. Garantir a documentação em docs/ (site em docs/site, Javadoc em docs/apidocs)
+        # Só copia se o Maven tiver deixado a documentação em target/ (pom.xml sem as pastas configuradas)
         run: |
-          mkdir -p docs/apidocs
-          # o index.html de docs/ é a página feita a partir do README (alínea E.3): não é substituído
-          rsync -a --exclude index.html target/site/ docs/
-          if [ ! -f docs/index.html ]; then cp target/site/index.html docs/index.html; fi
-          rsync -a --delete target/reports/apidocs/ docs/apidocs/
+          if [ -d target/site ] && [ "$(ls -A target/site)" ]; then
+            mkdir -p docs/site && rsync -a target/site/ docs/site/
+          fi
+          if [ -d target/reports/apidocs ]; then
+            mkdir -p docs/apidocs && rsync -a --delete target/reports/apidocs/ docs/apidocs/
+          fi
+          ls docs
 
       - name: Publicar a pasta docs/ no main (o GitHub Pages atualiza sozinho)
         run: |
@@ -186,5 +190,7 @@ jobs:
           else
             # [skip ci] evita que este commit volte a disparar a pipeline
             git commit -m "docs: atualizar GitHub Pages (pipeline 122652) [skip ci]"
+            # outras pipelines (ex.: a do António) também atualizam o docs/: junta-se antes de enviar
+            git pull --rebase -X theirs origin main || git pull --rebase origin main
             git push
           fi
