@@ -1,0 +1,190 @@
+# Ficha 6, alínea F.2: pipeline completa de CI/CD (Gonçalo Gonçalves, 122652)
+#
+# Em cada push para o main:
+#   1. checkout do código
+#   2. instalação das dependências (Java 17 + dependências Maven)
+#   3. compilação (mvn clean compile)
+#   4. testes unitários (mvn test)
+#   5. análise no SonarQube Cloud com Quality Gate (a pipeline pára se o gate falhar)
+#   6. construção da imagem Docker
+#   7. publicação da imagem no Docker Hub
+#   8. atualização do GitHub Pages (mvn site + Javadoc na pasta docs/)
+#
+# Secrets usados (criados pelo Rodrigo em Settings -> Secrets and variables -> Actions):
+#   SONAR_TOKEN, DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
+name: Pipeline completa CI/CD (122652)
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+# Evita duas execuções em paralelo a escrever no docs/ ao mesmo tempo
+concurrency:
+  group: complete-workflow-122652-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: battleship-game
+  JAVA_VERSION: "17"
+
+jobs:
+  # ---------------------------------------------------------------- 1 a 4
+  build-and-test:
+    name: Compilar e testar
+    runs-on: ubuntu-latest
+    steps:
+      - name: 1. Checkout do código
+        uses: actions/checkout@v4
+
+      - name: 2a. Instalar o Java 17 (com cache das dependências Maven)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: 2b. Descarregar as dependências
+        run: mvn -B dependency:go-offline
+
+      - name: 3. Compilar (mvn clean compile)
+        run: mvn -B clean compile
+
+      - name: 4. Executar os testes (mvn test)
+        run: mvn -B test
+
+      - name: Guardar os relatórios dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-testes
+          path: target/surefire-reports/
+
+  # ---------------------------------------------------------------- 5
+  sonarqube:
+    name: SonarQube Cloud - Quality Gate
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código (histórico completo, necessário ao SonarQube)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Instalar o Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Cache dos pacotes do SonarQube
+        uses: actions/cache@v4
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+
+      - name: Verificar se o secret SONAR_TOKEN existe
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error::O secret SONAR_TOKEN não está definido no repositório."
+            exit 1
+          fi
+          echo "SONAR_TOKEN definido (${#SONAR_TOKEN} caracteres)."
+
+      - name: 5. Análise e Quality Gate
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          # O plano gratuito do SonarQube Cloud só analisa o ramo principal. Quando a pipeline corre
+          # noutro ramo (testes da pipeline), a análise é registada como "main".
+          BRANCH_OPTION: ${{ github.ref_name != 'main' && '-Dsonar.branch.name=main' || '' }}
+        # sonar.qualitygate.wait=true faz a pipeline esperar pelo resultado e falhar se o gate falhar
+        run: >
+          mvn -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar
+          -Dsonar.qualitygate.wait=true
+          -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+          $BRANCH_OPTION
+
+  # ---------------------------------------------------------------- 6 e 7
+  docker:
+    name: Imagem Docker - construir e publicar
+    needs: sonarqube
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Instalar o Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Gerar o jar executável
+        run: mvn -B clean package -DskipTests
+
+      - name: Preparar o Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 6 e 7. Construir a imagem e publicá-la no Docker Hub
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+  # ---------------------------------------------------------------- 8
+  pages:
+    name: Atualizar o GitHub Pages
+    needs: docker
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # para fazer commit da pasta docs/ no main
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Instalar o Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Gerar o site Maven e o Javadoc
+        run: |
+          mvn -B site
+          mvn -B org.apache.maven.plugins:maven-javadoc-plugin:3.11.2:javadoc
+
+      - name: 8. Copiar para docs/ (site na raiz, Javadoc em docs/apidocs)
+        run: |
+          mkdir -p docs/apidocs
+          # o index.html de docs/ é a página feita a partir do README (alínea E.3): não é substituído
+          rsync -a --exclude index.html target/site/ docs/
+          if [ ! -f docs/index.html ]; then cp target/site/index.html docs/index.html; fi
+          rsync -a --delete target/reports/apidocs/ docs/apidocs/
+
+      - name: Publicar a pasta docs/ no main (o GitHub Pages atualiza sozinho)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs
+          if git diff --cached --quiet; then
+            echo "A documentação não mudou: nada a publicar."
+          else
+            # [skip ci] evita que este commit volte a disparar a pipeline
+            git commit -m "docs: atualizar GitHub Pages (pipeline 122652) [skip ci]"
+            git push
+          fi
