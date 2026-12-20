@@ -10,6 +10,11 @@
 #   7. Publicar a imagem no Docker Hub
 #   8. Atualizar a documentação no GitHub Pages (pasta docs/ do ramo main)
 #
+# Correções feitas durante a depuração:
+#   - o site Maven e o Javadoc são gerados diretamente em docs/ pelo pom.xml
+#     (a 1.ª versão procurava-os em target/site e falhava no passo 8)
+#   - actions/checkout, setup-java e upload-artifact atualizadas para a v5
+#
 # Secrets do repositório: SONAR_TOKEN, DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
 name: Pipeline completa CI/CD (122615)
 
@@ -33,10 +38,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: 1. Checkout do código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Configurar o Java 17 (com cache Maven)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
@@ -55,7 +60,7 @@ jobs:
 
       - name: Guardar os relatórios dos testes
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: relatorios-testes-122615
           path: target/surefire-reports/
@@ -68,12 +73,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout do código (histórico completo para o SonarQube)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
       - name: Configurar o Java 17 (com cache Maven)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
@@ -101,10 +106,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout do código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Configurar o Java 17 (com cache Maven)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
@@ -146,28 +151,24 @@ jobs:
       contents: write
     steps:
       - name: Checkout do código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Configurar o Java 17 (com cache Maven)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
           cache: maven
 
       - name: Gerar o site Maven e o Javadoc
-        run: |
-          mvn -B site
-          mvn -B org.apache.maven.plugins:maven-javadoc-plugin:3.11.2:javadoc
+        # o pom.xml escreve o site em docs/site e o Javadoc em docs/apidocs
+        run: mvn -B site javadoc:javadoc
 
-      - name: Copiar para docs/ (site Maven e Javadoc em docs/apidocs)
+      - name: Confirmar a documentação gerada em docs/
         run: |
-          mkdir -p docs/apidocs
-          # o docs/index.html (página feita a partir do README, alínea E.3) não é substituído
-          rsync -a --exclude index.html target/site/ docs/
-          if [ ! -f docs/index.html ]; then cp target/site/index.html docs/index.html; fi
-          if [ -d target/reports/apidocs ]; then rsync -a --delete target/reports/apidocs/ docs/apidocs/; fi
-          if [ -d target/site/apidocs ]; then rsync -a target/site/apidocs/ docs/apidocs/; fi
+          test -f docs/site/index.html
+          test -f docs/apidocs/index.html
+          ls docs docs/site docs/apidocs | head -40
 
       - name: 8. Publicar a pasta docs/ no main (GitHub Pages)
         run: |
